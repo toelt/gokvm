@@ -1,0 +1,36 @@
+# Example GoKVM configuration.
+# Fill selectors and Easy-Switch channels using `gokvm discover` and physical pairing checks.
+
+version: 1
+local_host: macbook                 # macmini on the other installation
+
+display:
+  backend: m1ddc
+  executable: /opt/homebrew/bin/m1ddc
+  selector: null                    # this Mac's discovered monitor identifier
+
+devices:
+  mouse:
+    selector: null                  # discovered identity, not just model name
+  keyboard:
+    selector: null
+
+hosts:
+  macbook:
+    display_input: 17
+    channels:
+      mouse: null                   # verified Easy-Switch number, 1..3
+      keyboard: null
+  macmini:
+    display_input: 18
+    channels:
+      mouse: null
+      keyboard: null
+
+switching:
+  order: [display, mouse, keyboard] # fixed policy in the first version
+  require_all_devices: true
+
+hotkey:
+  enabled: false                    # enable after CLI handoff is validated
+  shortcut: null
