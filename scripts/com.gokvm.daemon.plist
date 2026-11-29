@@ -8,7 +8,7 @@
     <key>ProgramArguments</key>
     <array>
         <!-- Update this path to the installed gokvm binary on this Mac -->
-        <string><your-path-to-gokvm</string>
+        <string><your-path-to-gokvm></string>
         <string>daemon</string>
     </array>
 
