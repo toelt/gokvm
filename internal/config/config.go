@@ -87,6 +87,16 @@ func DefaultLockPath() (string, error) {
 	return filepath.Join(os.TempDir(), "gokvm.lock"), nil
 }
 
+// DefaultDaemonLockPath returns the single-instance lock path for `gokvm daemon`.
+func DefaultDaemonLockPath() (string, error) {
+	return filepath.Join(os.TempDir(), "gokvm-daemon.lock"), nil
+}
+
+// DefaultSocketPath returns the per-user Unix-domain socket path for `gokvm daemon`.
+func DefaultSocketPath() (string, error) {
+	return filepath.Join(os.TempDir(), "gokvm.sock"), nil
+}
+
 // SupportDir returns ~/Library/Application Support/GoKVM.
 func SupportDir() (string, error) {
 	home, err := os.UserHomeDir()

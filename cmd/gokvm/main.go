@@ -8,15 +8,19 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"gokvm/internal/config"
 	"gokvm/internal/display"
 	"gokvm/internal/hid"
 	"gokvm/internal/hidpp"
+	"gokvm/internal/hotkey"
 	"gokvm/internal/orchestrator"
 	"gokvm/internal/peripheral"
+	"gokvm/internal/service"
 )
 
 const (
@@ -74,8 +78,7 @@ func main() {
 	case "toggle":
 		os.Exit(runToggle(os.Args[2:]))
 	case "daemon":
-		fmt.Fprintln(os.Stderr, "gokvm daemon: not implemented yet (Stage 7)")
-		os.Exit(exitFailed)
+		os.Exit(runDaemon(os.Args[2:]))
 	case "-h", "--help", "help":
 		usage()
 	default:
@@ -150,6 +153,18 @@ func runSwitch(args []string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
+	if resp, handled, code := tryDaemonRequest(ctx, service.Request{
+		Action:     "switch",
+		TargetHost: targetHost,
+		Only:       only,
+		DryRun:     *dryRun,
+	}); handled {
+		if code != exitOK {
+			return code
+		}
+		return reportServiceResponse(resp, *asJSON)
+	}
+
 	rec, err := orch.Switch(ctx, orchestrator.SwitchOptions{
 		TargetHost: targetHost,
 		Only:       only,
@@ -203,6 +218,16 @@ func runToggle(args []string) int {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+
+	if resp, handled, code := tryDaemonRequest(ctx, service.Request{
+		Action: "toggle",
+		DryRun: *dryRun,
+	}); handled {
+		if code != exitOK {
+			return code
+		}
+		return reportServiceResponse(resp, *asJSON)
+	}
 
 	rec, err := orch.Toggle(ctx, *dryRun)
 	return reportOperationResult(rec, err, *asJSON)
@@ -348,6 +373,123 @@ func reportOperationResult(rec *orchestrator.OperationRecord, err error, asJSON 
 	default:
 		return exitFailed
 	}
+}
+
+func tryDaemonRequest(ctx context.Context, req service.Request) (*service.Response, bool, int) {
+	daemonLock, err := config.DefaultDaemonLockPath()
+	if err != nil {
+		return nil, false, exitOK
+	}
+	running, err := service.IsDaemonRunning(daemonLock)
+	if err != nil || !running {
+		return nil, false, exitOK
+	}
+	sockPath, err := config.DefaultSocketPath()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "daemon socket path error: %v\n", err)
+		return nil, true, exitFailed
+	}
+	resp, err := service.Send(ctx, sockPath, req)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return nil, true, exitFailed
+	}
+	return resp, true, exitOK
+}
+
+func reportServiceResponse(resp *service.Response, asJSON bool) int {
+	if asJSON && resp.Record != nil {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(resp.Record)
+	} else if resp.Record != nil {
+		printOperationText(resp.Record)
+	}
+	if resp.Error == "" {
+		return exitOK
+	}
+	if !asJSON {
+		fmt.Fprintf(os.Stderr, "error: %s\n", resp.Error)
+	}
+	switch resp.Code {
+	case "invalid":
+		return exitInvalid
+	case "preflight":
+		return exitPreflight
+	case "busy":
+		return exitBusy
+	case "uncertain":
+		return exitUncertain
+	case "partial":
+		return exitPartial
+	default:
+		return exitFailed
+	}
+}
+
+func runDaemon(args []string) int {
+	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
+	cfgPath := fs.String("config", defaultConfigFlag(), "path to config.yaml")
+	if err := fs.Parse(args); err != nil {
+		return exitInvalid
+	}
+
+	cfg, orch, code := loadConfigAndOrch(*cfgPath, true)
+	if code != exitOK {
+		return code
+	}
+
+	sockPath, err := config.DefaultSocketPath()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "socket path error: %v\n", err)
+		return exitFailed
+	}
+	daemonLock, err := config.DefaultDaemonLockPath()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "daemon lock path error: %v\n", err)
+		return exitFailed
+	}
+
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if cfg.Hotkey.Enabled {
+		spec, err := hotkey.ParseShortcut(*cfg.Hotkey.Shortcut)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "hotkey config error: %v\n", err)
+			return exitInvalid
+		}
+		logger.Info("hotkey_registering", "shortcut", spec.Raw, "keycode", fmt.Sprintf("0x%x", spec.KeyCode), "modifiers", fmt.Sprintf("0x%x", spec.Modifiers))
+		go func() {
+			err := hotkey.Run(ctx, spec, func() {
+				reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				logger.Info("hotkey_triggered", "shortcut", spec.Raw)
+				if _, err := orch.Toggle(reqCtx, false); err != nil {
+					logger.Error("hotkey_toggle_failed", "err", err)
+				}
+			})
+			if err != nil && ctx.Err() == nil {
+				logger.Error("hotkey_error", "err", err)
+				stop()
+			}
+		}()
+	} else {
+		logger.Info("hotkey_disabled")
+	}
+
+	srv := &service.Server{
+		SocketPath: sockPath,
+		LockPath:   daemonLock,
+		Handler:    orch,
+		Logger:     logger,
+	}
+	if err := srv.Run(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "daemon error: %v\n", err)
+		return exitFailed
+	}
+	return exitOK
 }
 
 func printOperationText(rec *orchestrator.OperationRecord) {
