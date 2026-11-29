@@ -313,8 +313,15 @@ func (c *Client) requestWithRetry(ctx context.Context, featureIndex, fn byte, pa
 			return reply, nil
 		}
 		lastErr = err
-		if !errors.Is(err, hid.ErrTimeout) {
+		if !errors.Is(err, hid.ErrTimeout) && !errors.Is(err, hid.ErrTransient) {
 			return nil, err
+		}
+		if attempt < attempts {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
 		}
 	}
 	return nil, lastErr

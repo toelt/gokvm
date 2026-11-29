@@ -23,6 +23,7 @@ var (
 	ErrDeviceClosed   = errors.New("hid: device closed")
 	ErrTimeout        = errors.New("hid: read timeout")
 	ErrNotPermitted   = errors.New("hid: access denied (check macOS Input Monitoring permission)")
+	ErrTransient      = errors.New("hid: transient IOKit error")
 )
 
 // UsagePair represents a HID usage page and usage from DeviceUsagePairs.

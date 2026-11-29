@@ -16,7 +16,10 @@ import (
 	"unsafe"
 )
 
-const ioReturnNotPermitted int32 = -536870174 // 0xE00002E2 (kIOReturnNotPermitted)
+const (
+	ioReturnNotPermitted int32 = -536870174 // 0xE00002E2 (kIOReturnNotPermitted)
+	ioReturnError        int32 = -536870212 // 0xE00002BC (kIOReturnError)
+)
 
 // IOKitTransport implements Transport using macOS IOKit (IOHIDManager/IOHIDDevice).
 type IOKitTransport struct{}
@@ -130,6 +133,9 @@ func (d *ioKitDevice) WriteReport(report []byte) error {
 	}
 	if rc == ioReturnNotPermitted {
 		return &OpenError{IOReturn: rc, Err: ErrNotPermitted}
+	}
+	if rc == ioReturnError {
+		return fmt.Errorf("%w: IOHIDDeviceSetReport failed (IOReturn=0x%08x)", ErrTransient, uint32(rc))
 	}
 	return fmt.Errorf("hid: IOHIDDeviceSetReport failed (IOReturn=0x%08x)", uint32(rc))
 }

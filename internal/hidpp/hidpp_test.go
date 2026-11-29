@@ -207,3 +207,39 @@ func TestSetCurrentHostProtocolError(t *testing.T) {
 		t.Fatalf("expected ProtocolError 0x03, got %v", err)
 	}
 }
+
+type flakyTransientDevice struct {
+	writes int
+	reads  [][]byte
+}
+
+func (f *flakyTransientDevice) WriteReport(report []byte) error {
+	f.writes++
+	if f.writes == 1 {
+		return hid.ErrTransient
+	}
+	return nil
+}
+
+func (f *flakyTransientDevice) ReadReport(timeout time.Duration) ([]byte, error) {
+	return f.reads[0], nil
+}
+
+func (f *flakyTransientDevice) Close() error { return nil }
+
+func TestReadOnlyQueryRetriesTransientWriteError(t *testing.T) {
+	dev := &flakyTransientDevice{
+		reads: [][]byte{
+			// 1st attempt fails on write (swID=0x0B), 2nd attempt succeeds (swID=0x0C, func=0x01 -> 0x1C)
+			{0x11, 0xFF, 0x00, 0x1C, 0x04, 0x05, 0xAA, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		},
+	}
+	c := NewClient(dev, DeviceIndexBLE)
+	ver, err := c.Ping(context.Background())
+	if err != nil {
+		t.Fatalf("Ping() error = %v", err)
+	}
+	if ver.Major != 4 || ver.Minor != 5 || dev.writes != 2 {
+		t.Fatalf("unexpected result: ver=%+v writes=%d", ver, dev.writes)
+	}
+}
