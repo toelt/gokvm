@@ -1,0 +1,38 @@
+# Complete GoKVM configuration for the MacBook Air.
+# Copy to ~/Library/Application Support/GoKVM/config.yaml on the MacBook Air.
+# Uses the Dell S3422DW hardware serial (BQ80T63) and peripheral serials, which
+# are identical across both Macs (gokvm resolves the per-Mac System UUID at runtime).
+
+version: 1
+local_host: macbook
+
+display:
+  backend: m1ddc
+  executable: /opt/homebrew/bin/m1ddc
+  selector: "BQ80T63"               # DELL S3422DW hardware serial
+
+devices:
+  mouse:
+    selector: "F7B70B9AC5E36C9B"    # MX Master 3 Mac
+  keyboard:
+    selector: "60BE98955D1721CD"    # ERGO K860
+
+hosts:
+  macbook:
+    display_input: 17
+    channels:
+      mouse: 2
+      keyboard: 2
+  macmini:
+    display_input: 18
+    channels:
+      mouse: 1
+      keyboard: 1
+
+switching:
+  order: [display, mouse, keyboard]
+  require_all_devices: true
+
+hotkey:
+  enabled: false
+  shortcut: null

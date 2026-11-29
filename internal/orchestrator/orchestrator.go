@@ -232,11 +232,14 @@ func (o *Orchestrator) Switch(ctx context.Context, opts SwitchOptions) (*Operati
 		}
 	}()
 
+	var resolvedDisplaySelector string
 	if rec.Components[ComponentDisplay].Selected {
-		if err := o.preflightDisplay(ctx, rec); err != nil {
+		sel, err := o.preflightDisplay(ctx, rec)
+		if err != nil {
 			o.finalize(rec, OverallFailed, err)
 			return rec, fmt.Errorf("%w: %v", ErrPreflight, err)
 		}
+		resolvedDisplaySelector = sel
 	}
 	if rec.Components[ComponentMouse].Selected {
 		sess, err := o.preflightPeripheral(ctx, rec, ComponentMouse, peripheral.RoleMouse, *o.Cfg.Devices.Mouse.Selector, *hostSpec.Channels.Mouse)
@@ -270,7 +273,7 @@ func (o *Orchestrator) Switch(ctx context.Context, opts SwitchOptions) (*Operati
 	// 1. Display
 	if rec.Components[ComponentDisplay].Selected {
 		anyAttempted = true
-		err := o.executeDisplay(ctx, rec, *hostSpec.DisplayInput)
+		err := o.executeDisplay(ctx, rec, resolvedDisplaySelector, *hostSpec.DisplayInput)
 		_ = o.saveState(rec)
 		if err != nil {
 			firstErr = err
@@ -412,10 +415,10 @@ func (o *Orchestrator) resolveSelection(only []Component) ([]Component, error) {
 	return out, nil
 }
 
-func (o *Orchestrator) preflightDisplay(ctx context.Context, rec *OperationRecord) error {
+func (o *Orchestrator) preflightDisplay(ctx context.Context, rec *OperationRecord) (string, error) {
 	displays, err := o.Display.List(ctx)
 	if err != nil {
-		return fmt.Errorf("display list failed: %w", err)
+		return "", fmt.Errorf("display list failed: %w", err)
 	}
 	sel := strings.TrimSpace(*o.Cfg.Display.Selector)
 	var matches []display.Info
@@ -425,20 +428,28 @@ func (o *Orchestrator) preflightDisplay(ctx context.Context, rec *OperationRecor
 		}
 	}
 	if len(matches) == 0 {
-		return fmt.Errorf("display selector %q not found", sel)
+		return "", fmt.Errorf("display selector %q not found", sel)
 	}
 	if len(matches) > 1 {
-		return fmt.Errorf("display selector %q matched %d displays", sel, len(matches))
+		return "", fmt.Errorf("display selector %q matched %d displays", sel, len(matches))
+	}
+
+	m1ddcTarget := matches[0].SystemUUID
+	if m1ddcTarget == "" {
+		m1ddcTarget = matches[0].DisplayID
+	}
+	if m1ddcTarget == "" {
+		m1ddcTarget = sel
 	}
 
 	comp := rec.Components[ComponentDisplay]
-	if _, vcp, err := o.Display.GetInput(ctx, sel); err == nil {
+	if _, vcp, err := o.Display.GetInput(ctx, m1ddcTarget); err == nil {
 		comp.ObservedBefore = fmt.Sprintf("input=%d (%s)", vcp, matches[0].ProductName)
 	} else {
 		comp.ObservedBefore = fmt.Sprintf("%s (input readback unavailable)", matches[0].ProductName)
 	}
 	rec.Components[ComponentDisplay] = comp
-	return nil
+	return m1ddcTarget, nil
 }
 
 func (o *Orchestrator) preflightPeripheral(
@@ -461,10 +472,9 @@ func (o *Orchestrator) preflightPeripheral(
 	return sess, nil
 }
 
-func (o *Orchestrator) executeDisplay(ctx context.Context, rec *OperationRecord, targetInput int) error {
+func (o *Orchestrator) executeDisplay(ctx context.Context, rec *OperationRecord, m1ddcSelector string, targetInput int) error {
 	start := time.Now()
-	sel := strings.TrimSpace(*o.Cfg.Display.Selector)
-	err := o.Display.SetInput(ctx, sel, targetInput)
+	err := o.Display.SetInput(ctx, m1ddcSelector, targetInput)
 	dur := time.Since(start).Milliseconds()
 
 	comp := rec.Components[ComponentDisplay]
