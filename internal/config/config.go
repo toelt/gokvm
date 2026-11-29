@@ -82,13 +82,9 @@ func DefaultStatePath() (string, error) {
 	return filepath.Join(dir, "state.json"), nil
 }
 
-// DefaultLockPath returns a per-user lock path inside the SupportDir.
+// DefaultLockPath returns a per-user runtime lock path in os.TempDir() ($TMPDIR).
 func DefaultLockPath() (string, error) {
-	dir, err := SupportDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "gokvm.lock"), nil
+	return filepath.Join(os.TempDir(), "gokvm.lock"), nil
 }
 
 // SupportDir returns ~/Library/Application Support/GoKVM.
