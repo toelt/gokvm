@@ -2,8 +2,6 @@
 
 A local-only, software-defined KVM switch for macOS without Logitech Flow, network input streaming, or additional hardware.
 
-See [PLAN.md](PLAN.md) for the full architecture, hardware protocol notes, and validation roadmap.
-
 ## Build & Test
 
 Requires Go and Xcode Command Line Tools (`cgo` + `IOKit`/`CoreFoundation`), plus `m1ddc` (`brew install m1ddc`).
