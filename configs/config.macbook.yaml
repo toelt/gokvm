@@ -34,5 +34,5 @@ switching:
   require_all_devices: true
 
 hotkey:
-  enabled: false
-  shortcut: null
+  enabled: true
+  shortcut: "ctrl+opt+cmd+k"
