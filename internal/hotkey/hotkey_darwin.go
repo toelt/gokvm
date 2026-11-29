@@ -21,9 +21,10 @@ static OSStatus gokvm_hotkey_handler(EventHandlerCallRef next, EventRef event, v
 
 static EventHotKeyRef g_hotkey_ref = NULL;
 static EventHandlerRef g_handler_ref = NULL;
-static CFRunLoopRef g_hotkey_runloop = NULL;
+static volatile int g_stop_loop = 0;
 
 static OSStatus gokvm_register_hotkey(uint32_t keycode, uint32_t modifiers) {
+    g_stop_loop = 0;
     EventTypeSpec eventType;
     eventType.eventClass = kEventClassKeyboard;
     eventType.eventKind = kEventHotKeyReleased;
@@ -64,17 +65,18 @@ static void gokvm_unregister_hotkey(void) {
 }
 
 static void gokvm_run_event_loop(void) {
-    g_hotkey_runloop = CFRunLoopGetCurrent();
-    CFRetain(g_hotkey_runloop);
-    CFRunLoopRun();
-    CFRelease(g_hotkey_runloop);
-    g_hotkey_runloop = NULL;
+    while (!g_stop_loop) {
+        EventRef evt = NULL;
+        OSStatus err = ReceiveNextEvent(0, NULL, 0.25, true, &evt);
+        if (err == noErr && evt != NULL) {
+            SendEventToEventTarget(evt, GetEventDispatcherTarget());
+            ReleaseEvent(evt);
+        }
+    }
 }
 
 static void gokvm_stop_event_loop(void) {
-    if (g_hotkey_runloop) {
-        CFRunLoopStop(g_hotkey_runloop);
-    }
+    g_stop_loop = 1;
 }
 
 static uint64_t gokvm_current_modifiers(void) {
