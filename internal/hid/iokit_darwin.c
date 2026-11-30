@@ -30,6 +30,7 @@ struct gokvm_hid_device {
     pthread_mutex_t mu;
     pthread_cond_t cond;
     int ready;
+    int runloop_exited;
     int removed;
     int closed;
 
@@ -221,9 +222,7 @@ static void removal_cb(void *context, IOReturn result, void *sender) {
     pthread_cond_broadcast(&d->cond);
     pthread_mutex_unlock(&d->mu);
 
-    if (d->runloop) {
-        CFRunLoopStop(d->runloop);
-    }
+    CFRunLoopStop(CFRunLoopGetCurrent());
 }
 
 static void *runloop_thread(void *arg) {
@@ -252,7 +251,10 @@ static void *runloop_thread(void *arg) {
     IOHIDDeviceRegisterInputReportCallback(d->dev, d->callback_buf, (CFIndex)d->callback_buf_len, NULL, NULL);
     IOHIDDeviceRegisterRemovalCallback(d->dev, NULL, NULL);
     IOHIDDeviceUnscheduleFromRunLoop(d->dev, rl, kCFRunLoopDefaultMode);
-    CFRelease(rl);
+
+    pthread_mutex_lock(&d->mu);
+    d->runloop_exited = 1;
+    pthread_mutex_unlock(&d->mu);
     return NULL;
 }
 
@@ -464,7 +466,7 @@ void gokvm_hid_close(gokvm_hid_device_t *dev) {
         return;
     }
     dev->closed = 1;
-    CFRunLoopRef rl = dev->runloop;
+    CFRunLoopRef rl = dev->runloop_exited ? NULL : dev->runloop;
     pthread_cond_broadcast(&dev->cond);
     pthread_mutex_unlock(&dev->mu);
 
@@ -473,6 +475,10 @@ void gokvm_hid_close(gokvm_hid_device_t *dev) {
     }
     if (dev->thread_started) {
         pthread_join(dev->thread, NULL);
+    }
+    if (dev->runloop) {
+        CFRelease(dev->runloop);
+        dev->runloop = NULL;
     }
 
     IOHIDDeviceClose(dev->dev, kIOHIDOptionsTypeNone);
